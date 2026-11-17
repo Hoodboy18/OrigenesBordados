@@ -2,27 +2,27 @@
 //  AuthError.swift
 //  Origenes Bordados
 //
-//  Created by Facultad de Contaduría y Administración on 03/11/26.
+//  Created by Facultad de Contaduría y Administracíon on 12/11/26.
 //
 
 import Foundation
 
 enum AuthError: LocalizedError {
     case invalidCredentials
-    case emailAlreadyINUse
+    case emailAlreadyInUse
     case network
-    case unowned
-    
+    case unknown
+
     var errorDescription: String? {
         switch self {
         case .invalidCredentials:
-            return "Invalid credentials"
-        case .emailAlreadyINUse:
-            return "Email already in use"
+            return "El correo o la contraseña no son correctos"
+        case .emailAlreadyInUse:
+            return "Este correo ya está registrado. Inicia sesión"
         case .network:
-            return "User not found"
-        case .unowned:
-            return "Network error"
+            return "No hay conexión a internet. Inténtalo de nuevo"
+        case .unknown:
+            return "Ocurrió un error inesperado. Inténtalo de nuevo"
         }
     }
 }

@@ -2,21 +2,20 @@
 //  LoaderViewController.swift
 //  Origenes Bordados
 //
-//  Created by Facultad de Contaduría y Administración on 29/10/26.
+//  Created by Orígenes Bordados on 29/10/26.
 //
 
 import UIKit
 import Lottie
 
 class LoaderViewController: UIViewController {
-    
+
     @IBOutlet weak var animationContainer: UIView!
     private var animationView: LottieAnimationView?
-
+    
     override func viewDidLoad() {
         super.viewDidLoad()
-
-        // Do any additional setup after loading the view.
+        setupView()
     }
     
     private func setupView(){
@@ -36,7 +35,7 @@ class LoaderViewController: UIViewController {
         animationView?.play()
     }
     
-    deinit {
+    deinit { //Para parar la animación
         animationView?.stop()
     }
 

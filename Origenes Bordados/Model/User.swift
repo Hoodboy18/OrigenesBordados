@@ -2,12 +2,12 @@
 //  User.swift
 //  Origenes Bordados
 //
-//  Created by Facultad de Contaduría y Administración on 03/11/26.
+//  Created by Facultad de Contaduría y Administracíon on 12/11/26.
 //
 
 import Foundation
 
-struct User: Equatable{
+struct User: Equatable {
     let id: String
     let email: String
 }
