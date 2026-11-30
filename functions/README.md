@@ -189,5 +189,7 @@ functions/
 - **Pide el valor de `ADMIN_API_KEY` al publicar:** falta el paso 3; escríbelo ahí mismo.
 - **`firebase` no se reconoce como comando (`command not found`):** cierra y vuelve a abrir Terminal o PowerShell después de instalar `firebase-tools`.
 - **Mac: `EACCES` o `permission denied` al instalar `firebase-tools`:** usa `sudo npm install -g firebase-tools`.
+- **Mac: `npm install` falla con `EACCES` y "Your cache folder contains root-owned files":** pasa después de instalar algo con `sudo`. Corrígelo con `sudo chown -R $(id -u):$(id -g) ~/.npm`, borra `functions/node_modules` y vuelve a correr `npm install` (sin `sudo`).
+- **Al publicar sale "Container Healthcheck failed":** la API no pudo arrancar en la nube. Revisa el detalle con `firebase functions:log` y no agregues carpetas como `docs` o `test` a `ignore` en `firebase.json`: Firebase aplica esas reglas en cualquier nivel y quitaría código que la API necesita.
 - **Windows: PowerShell no deja ejecutar scripts (`npm` o `firebase`):** ejecuta una vez `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` y responde `S`.
 - **Error 500 en Postman:** revisa el detalle con `firebase functions:log`.
