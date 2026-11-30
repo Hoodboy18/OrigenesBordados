@@ -119,6 +119,19 @@ extension UIButton {
         accessibilityLabel = "Regresar"
     }
 
+    /// Enlace de texto suelto, por ejemplo "¿Olvidaste tu contraseña?".
+    func applyLinkStyle(_ title: String) {
+        var text = AttributedString(title)
+        text.font = Theme.Font.body(15, weight: .semibold, textStyle: .subheadline)
+        text.foregroundColor = Theme.Color.accent
+
+        var config = UIButton.Configuration.plain()
+        config.attributedTitle = text
+        config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 8, bottom: 12, trailing: 4)
+        configuration = config
+        accessibilityLabel = title
+    }
+
     /// Enlace del pie: "¿No tienes cuenta? Regístrate aquí".
     func applyFooterLinkStyle(prefix: String, action: String) {
         var prefixText = AttributedString(prefix + " ")

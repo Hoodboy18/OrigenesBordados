@@ -21,6 +21,7 @@ class LoginViewController: UIViewController {
     @IBOutlet private weak var titleLabel: UILabel!
     @IBOutlet private weak var subtitleLabel: UILabel!
     @IBOutlet private weak var signUpLinkButton: UIButton!
+    @IBOutlet private weak var forgotPasswordButton: UIButton!
 
     // MARK: - Properties
     private let presenter: LoginPresenter
@@ -55,6 +56,7 @@ class LoginViewController: UIViewController {
         titleLabel.applyTitleStyle()
         subtitleLabel.applyBodyStyle()
         signUpLinkButton.applyFooterLinkStyle(prefix: "¿No tienes cuenta?", action: "Regístrate aquí")
+        forgotPasswordButton.applyLinkStyle("¿Olvidaste tu contraseña?")
         passwordField.textField.returnKeyType = .go
 
         [emailField, passwordField].forEach { field in
@@ -87,6 +89,10 @@ class LoginViewController: UIViewController {
 
     @IBAction func showSignUp(_ sender: UIButton) {
         presenter.showSignUp()
+    }
+
+    @IBAction func showRestorePassword(_ sender: UIButton) {
+        presenter.showRestorePassword(email: emailField.text)
     }
 }
 

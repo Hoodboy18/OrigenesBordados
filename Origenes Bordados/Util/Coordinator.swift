@@ -42,8 +42,17 @@ final class AppCoordinator {
             notice: notice,
             onLoginSuccess: { [weak self] in self?.showHome() },
             onBack: { [weak self] in self?.navigationController.popViewController(animated: true) },
-            onShowSignUp: { [weak self] in self?.showSignUp(replacingCurrent: true) }
+            onShowSignUp: { [weak self] in self?.showSignUp(replacingCurrent: true) },
+            onShowRestorePassword: { [weak self] email in self?.showRestorePassword(email: email) }
         )
+    }
+
+    private func showRestorePassword(email: String) {
+        let viewController = factory.makeRestorePasswordViewController(
+            prefilledEmail: email,
+            onBackToLogin: { [weak self] in self?.navigationController.popViewController(animated: true) }
+        )
+        navigationController.pushViewController(viewController, animated: true)
     }
 
     private func showLogin(replacingCurrent: Bool = false) {
@@ -119,7 +128,10 @@ protocol ViewControllerFactory {
                                  notice: String?,
                                  onLoginSuccess: @escaping () -> Void,
                                  onBack: @escaping () -> Void,
-                                 onShowSignUp: @escaping () -> Void) -> UIViewController
+                                 onShowSignUp: @escaping () -> Void,
+                                 onShowRestorePassword: @escaping (String) -> Void) -> UIViewController
+    func makeRestorePasswordViewController(prefilledEmail: String?,
+                                           onBackToLogin: @escaping () -> Void) -> UIViewController
     func makeSignUpViewController(onSignUpSuccess: @escaping () -> Void,
                                   onBack: @escaping () -> Void,
                                   onShowLogin: @escaping () -> Void) -> UIViewController
@@ -144,15 +156,28 @@ final class AppDIContainer: ViewControllerFactory {
                                  notice: String?,
                                  onLoginSuccess: @escaping () -> Void,
                                  onBack: @escaping () -> Void,
-                                 onShowSignUp: @escaping () -> Void) -> UIViewController {
+                                 onShowSignUp: @escaping () -> Void,
+                                 onShowRestorePassword: @escaping (String) -> Void) -> UIViewController {
         let presenter = LoginPresenter(onLoginSuccess: onLoginSuccess,
                                        onBack: onBack,
                                        onShowSignUp: onShowSignUp,
+                                       onShowRestorePassword: onShowRestorePassword,
                                        validator: LoginValidator(),
                                        authRepository: FirebaseAuthRepository(),
                                        prefilledEmail: prefilledEmail,
                                        notice: notice)
         let viewController = LoginViewController(presenter: presenter)
+        presenter.view = viewController
+        return viewController
+    }
+
+    func makeRestorePasswordViewController(prefilledEmail: String?,
+                                           onBackToLogin: @escaping () -> Void) -> UIViewController {
+        let presenter = RestorePasswordPresenter(prefilledEmail: prefilledEmail,
+                                                 validator: LoginValidator(),
+                                                 authRepository: FirebaseAuthRepository(),
+                                                 onBackToLogin: onBackToLogin)
+        let viewController = RestorePasswordViewController(presenter: presenter)
         presenter.view = viewController
         return viewController
     }
@@ -172,7 +197,8 @@ final class AppDIContainer: ViewControllerFactory {
 
     func makePersonalInfoViewController(onSavedPersonalInfo: @escaping (String) -> Void) -> UIViewController {
         let presenter = PersonalInfoPresenter(authRepository: FirebaseAuthRepository(),
-                                              userRepository: UserRepository(),
+                                              // El perfil se guarda a través de la API (URLSession → Cloud Functions → Firestore).
+                                              userRepository: APIUserRepository(),
                                               validator: PersonalInfoValidator(),
                                               onSavedPersonalInfo: onSavedPersonalInfo)
         let viewController = PersonalInfoViewController(presenter: presenter)

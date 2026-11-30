@@ -30,6 +30,8 @@ final class LoginPresenter {
     private let onLoginSuccess: () -> Void
     private let onBack: () -> Void
     private let onShowSignUp: () -> Void
+    /// Recibe el correo escrito para precargarlo en "Recuperar contraseña".
+    private let onShowRestorePassword: (String) -> Void
     private let validator: LoginValidatorProtocol
     private let authRepository: AuthRepositoryProtocol
     /// Correo que se precarga (por ejemplo, al terminar el registro).
@@ -43,6 +45,7 @@ final class LoginPresenter {
     init(onLoginSuccess: @escaping () -> Void,
          onBack: @escaping () -> Void,
          onShowSignUp: @escaping () -> Void,
+         onShowRestorePassword: @escaping (String) -> Void,
          validator: LoginValidatorProtocol,
          authRepository: AuthRepositoryProtocol,
          prefilledEmail: String? = nil,
@@ -50,6 +53,7 @@ final class LoginPresenter {
         self.onLoginSuccess = onLoginSuccess
         self.onBack = onBack
         self.onShowSignUp = onShowSignUp
+        self.onShowRestorePassword = onShowRestorePassword
         self.validator = validator
         self.authRepository = authRepository
         self.prefilledEmail = prefilledEmail
@@ -112,6 +116,10 @@ final class LoginPresenter {
 
     func showSignUp() {
         onShowSignUp()
+    }
+
+    func showRestorePassword(email: String) {
+        onShowRestorePassword(email.trimmingCharacters(in: .whitespaces))
     }
 
     // MARK: - Mensajes

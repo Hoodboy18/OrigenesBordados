@@ -12,6 +12,7 @@ enum AuthError: LocalizedError {
     case emailAlreadyInUse
     case invalidEmail
     case weakPassword
+    case tooManyRequests
     case network
     case unknown
 
@@ -25,6 +26,8 @@ enum AuthError: LocalizedError {
             return "Ingresa un correo válido, por ejemplo nombre@correo.com."
         case .weakPassword:
             return "La contraseña es muy débil. Usa al menos 8 caracteres."
+        case .tooManyRequests:
+            return "Hiciste demasiados intentos seguidos. Espera unos minutos e inténtalo de nuevo."
         case .network:
             return "No hay conexión a internet. Revisa tu conexión e inténtalo de nuevo."
         case .unknown:

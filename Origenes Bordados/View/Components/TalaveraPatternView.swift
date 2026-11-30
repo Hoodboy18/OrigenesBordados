@@ -48,7 +48,7 @@ final class TalaveraPatternView: UIView {
 
     // MARK: - Mosaicos predefinidos (mismos que el lienzo de diseño)
     enum Preset: String {
-        case welcome, login, signUp, personalInfo, loader
+        case welcome, login, signUp, personalInfo, restorePassword, loader
 
         var columns: Int {
             switch self {
@@ -104,6 +104,16 @@ final class TalaveraPatternView: UIView {
                     Tile(motif: .rosette, a: .green, b: .gold, c: .red),
                     Tile(motif: .leaves, a: .pink, b: .gold, c: .blue),
                     Tile(motif: .flower8, a: .blue, b: .gold, c: .green)
+                ]
+            case .restorePassword:
+                return [
+                    Tile(motif: .leaves, a: .blue, b: .gold, c: .pink),
+                    Tile(motif: .flower8, a: .green, b: .gold, c: .red),
+                    Tile(motif: .rosette, a: .pink, b: .gold, c: .blue),
+                    Tile(motif: .flower4, a: .gold, b: .green, c: .pink),
+                    Tile(motif: .leaves, a: .pink, b: .gold, c: .green),
+                    Tile(motif: .flower8, a: .blue, b: .gold, c: .pink),
+                    Tile(motif: .rosette, a: .green, b: .pink, c: .gold)
                 ]
             case .loader:
                 return [
