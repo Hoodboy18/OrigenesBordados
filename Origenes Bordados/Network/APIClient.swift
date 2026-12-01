@@ -63,6 +63,8 @@ private struct ErrorBody: Decodable {
 /// Para respuestas en las que no se necesita leer `data`.
 struct EmptyData: Decodable {}
 
+//revisar, este el profesor apenas lo empezó a implementar
+
 protocol APIClientProtocol {
     func send<Response: Decodable>(_ method: String, _ path: String, body: Encodable?) async throws -> Response
 }
