@@ -13,6 +13,8 @@ protocol AuthRepositoryProtocol {
     func signIn(email: String, password: String) async throws -> User
     func signUp(email: String, password: String) async throws -> User
     func signOut() throws
+    /// Envía el correo para crear una contraseña nueva.
+    func sendPasswordReset(email: String) async throws
 }
 
 final class FirebaseAuthRepository: AuthRepositoryProtocol {
@@ -48,6 +50,18 @@ final class FirebaseAuthRepository: AuthRepositoryProtocol {
         do { try auth.signOut() } catch { throw AuthError.unknown }
     }
 
+    func sendPasswordReset(email: String) async throws {
+        auth.languageCode = "es" // El correo de Firebase llega en español.
+        do {
+            try await auth.sendPasswordReset(withEmail: email)
+        } catch {
+            let mapped = Self.mapError(error)
+            // Por seguridad no se revela si el correo tiene cuenta: se responde igual que si se hubiera enviado.
+            if mapped == .invalidCredentials { return }
+            throw mapped
+        }
+    }
+
     // MARK: - Mapeos Firebase → dominio
 
     // `FirebaseAuth.User` es el de Firebase; `User` es el nuestro.
@@ -55,16 +69,26 @@ final class FirebaseAuthRepository: AuthRepositoryProtocol {
         User(id: fbUser.uid, email: fbUser.email ?? "")
     }
 
+    /// Firebase entrega sus errores como NSError con dominio "FIRAuthErrorDomain";
+    /// se leen por su código numérico para no perder el motivo real.
     private static func mapError(_ error: Error) -> AuthError {
-        guard let code = AuthErrorCode(_bridgedNSError: error as NSError) else {
+        let nsError = error as NSError
+        guard nsError.domain == AuthErrors.domain,
+              let code = AuthErrorCode(rawValue: nsError.code) else {
             return .unknown
         }
 
-        switch code.code {
+        switch code {
         case .wrongPassword, .userNotFound, .invalidCredential:
             return .invalidCredentials
         case .emailAlreadyInUse:
             return .emailAlreadyInUse
+        case .invalidEmail:
+            return .invalidEmail
+        case .weakPassword:
+            return .weakPassword
+        case .tooManyRequests:
+            return .tooManyRequests
         case .networkError:
             return .network
         default:

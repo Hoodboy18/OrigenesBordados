@@ -1,0 +1,6 @@
+/node_modules/
+/lib/
+# Secretos para el emulador local: nunca se suben
+.secret.local
+.env.local
+*.log

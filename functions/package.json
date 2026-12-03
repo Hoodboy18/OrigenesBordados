@@ -1,0 +1,31 @@
+{
+  "name": "origenes-bordados-api",
+  "version": "1.0.0",
+  "description": "API REST de Orígenes Bordados sobre Cloud Functions y Firestore",
+  "private": true,
+  "main": "lib/src/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test \"lib/test/**/*.test.js\"",
+    "docs": "npm run build && node lib/src/scripts/exportDocs.js",
+    "serve": "npm run build && firebase emulators:start --only functions,firestore",
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log"
+  },
+  "dependencies": {
+    "express": "5.1.0",
+    "firebase-admin": "13.10.0",
+    "firebase-functions": "7.4.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "22.20.7",
+    "@types/supertest": "7.2.1",
+    "supertest": "7.3.2",
+    "typescript": "5.9.3",
+    "yaml": "2.9.1"
+  }
+}

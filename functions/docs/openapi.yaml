@@ -1,0 +1,4501 @@
+openapi: 3.0.3
+info:
+  title: API de Orígenes Bordados
+  version: 1.0.0
+  description: |-
+    API REST sobre Cloud Functions de Firebase para administrar las colecciones de Firestore:
+    usuarios, artesanos, piezas, ventas y transacciones.
+
+    ## Formato de respuesta (igual en todas las rutas)
+    ```json
+    { "success": true,  "data": { }, "error": null, "meta": null }
+    { "success": false, "data": null, "error": { "code": "VALIDATION_ERROR", "message": "...", "details": [ ] }, "meta": null }
+    ```
+
+    ## Códigos de error
+    | HTTP | Código | Significado |
+    |---|---|---|
+    | 400 | `VALIDATION_ERROR` | Los datos enviados no son válidos. `details` indica cada campo con problema. |
+    | 400 | `INVALID_JSON` | El cuerpo de la petición no es un JSON válido. |
+    | 401 | `UNAUTHENTICATED` | Falta el token o la clave de administrador, o no son válidos. |
+    | 403 | `FORBIDDEN` | Hay sesión, pero no tiene permiso para esta operación. |
+    | 404 | `NOT_FOUND` | El registro solicitado no existe. |
+    | 404 | `ROUTE_NOT_FOUND` | La ruta no existe en la API. |
+    | 405 | `METHOD_NOT_ALLOWED` | La ruta existe, pero no acepta ese método HTTP. |
+    | 409 | `CONFLICT` | La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado). |
+    | 409 | `OUT_OF_STOCK` | No hay existencias suficientes de una o más piezas. |
+    | 413 | `PAYLOAD_TOO_LARGE` | El cuerpo de la petición es demasiado grande. |
+    | 500 | `INTERNAL_ERROR` | Error inesperado del servidor. El detalle queda en los logs de Firebase. |
+
+    ## Seguridad
+    Mientras `REQUIRE_AUTH` sea `false` la API está abierta y no se piden credenciales.
+    Con `REQUIRE_AUTH=true` se aplica el acceso descrito en cada ruta:
+    - **Clientes:** `Authorization: Bearer <ID token de Firebase Auth>`.
+    - **Equipo:** `x-api-key: <clave de administrador>`.
+servers:
+  - url: https://us-central1-origenes-bordados-f3013.cloudfunctions.net/api
+    description: Producción (Cloud Functions)
+  - url: http://127.0.0.1:5001/origenes-bordados-f3013/us-central1/api
+    description: Emulador local de Firebase
+tags:
+  - name: General
+    description: Estado de la API.
+  - name: Usuarios
+    description: Perfil del cliente. El id del documento es el UID de Firebase Auth.
+  - name: Artesanos
+    description: Artesanas y artesanos que crean las piezas.
+  - name: Piezas
+    description: Piezas textiles del catálogo.
+  - name: Ventas
+    description: Pedidos de los clientes. El precio y el total los calcula la API.
+  - name: Transacciones
+    description: "Pagos de las ventas. Reparto de comercio justo: 80 % al artesano y 20 % a la plataforma."
+paths:
+  /:
+    get:
+      tags:
+        - General
+      summary: Estado de la API
+      description: Confirma que la API responde y muestra la lista de recursos.
+      operationId: health
+      responses:
+        "200":
+          description: La API está funcionando.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+              example:
+                success: true
+                data:
+                  name: API de Orígenes Bordados
+                  version: 1.0.0
+                error: null
+                meta: null
+  /users:
+    get:
+      tags:
+        - Usuarios
+      summary: Lista usuarios
+      description: "**Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`)."
+      operationId: listUsers
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Resultados por página.
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: Valor de `meta.nextCursor` de la página anterior.
+        - name: email
+          in: query
+          description: Busca por correo exacto.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Lista paginada.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/User"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    $ref: "#/components/schemas/Meta"
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    post:
+      tags:
+        - Usuarios
+      summary: Crea un usuario
+      description: |-
+        **Acceso (con seguridad activa):** Cualquier cliente con sesión (token de Firebase); su perfil se guarda con su propio UID. El equipo puede crear cualquiera.
+
+        Si ya existe un perfil con ese id responde 409 CONFLICT.
+      operationId: createUser
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserCreate"
+            example:
+              id: Xy12AbCdEf34GhIjKl56MnOp7890
+              name: María
+              lastName: De la Cruz Pérez
+              email: maria@correo.com
+              phone: "5512345678"
+      responses:
+        "201":
+          description: Creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/User"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema. | INVALID_JSON: El cuerpo de la petición no es un JSON válido."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "409":
+          description: "CONFLICT: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: CONFLICT
+                  message: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado).
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+  /users/{id}:
+    get:
+      tags:
+        - Usuarios
+      summary: Consulta un usuario
+      description: "**Acceso (con seguridad activa):** El cliente dueño del registro (token de Firebase) o el equipo (`x-api-key`)."
+      operationId: getUser
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del usuario.
+      responses:
+        "200":
+          description: Encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/User"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    put:
+      tags:
+        - Usuarios
+      summary: Actualiza un usuario
+      description: |-
+        **Acceso (con seguridad activa):** El cliente dueño del registro (token de Firebase) o el equipo (`x-api-key`).
+
+        Solo actualiza el perfil en Firestore; el correo de inicio de sesión de Firebase Auth no cambia.
+
+        Solo se modifican los campos enviados.
+      operationId: updateUser
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del usuario.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdate"
+            example:
+              name: María
+              lastName: De la Cruz Pérez
+      responses:
+        "200":
+          description: Actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/User"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema. | INVALID_JSON: El cuerpo de la petición no es un JSON válido."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    delete:
+      tags:
+        - Usuarios
+      summary: Borra un usuario
+      description: "**Acceso (con seguridad activa):** El cliente dueño del registro (token de Firebase) o el equipo (`x-api-key`)."
+      operationId: deleteUser
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del usuario.
+      responses:
+        "200":
+          description: Borrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      deleted:
+                        type: boolean
+                        example: true
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+  /artisans:
+    get:
+      tags:
+        - Artesanos
+      summary: Lista artesanos
+      description: "**Acceso (con seguridad activa):** Pública: cualquiera puede consultarla."
+      operationId: listArtisans
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Resultados por página.
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: Valor de `meta.nextCursor` de la página anterior.
+        - name: state
+          in: query
+          description: Filtra por estado.
+          schema:
+            type: string
+            enum:
+              - Aguascalientes
+              - Baja California
+              - Baja California Sur
+              - Campeche
+              - Chiapas
+              - Chihuahua
+              - Ciudad de México
+              - Coahuila
+              - Colima
+              - Durango
+              - Estado de México
+              - Guanajuato
+              - Guerrero
+              - Hidalgo
+              - Jalisco
+              - Michoacán
+              - Morelos
+              - Nayarit
+              - Nuevo León
+              - Oaxaca
+              - Puebla
+              - Querétaro
+              - Quintana Roo
+              - San Luis Potosí
+              - Sinaloa
+              - Sonora
+              - Tabasco
+              - Tamaulipas
+              - Tlaxcala
+              - Veracruz
+              - Yucatán
+              - Zacatecas
+      responses:
+        "200":
+          description: Lista paginada.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Artisan"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    $ref: "#/components/schemas/Meta"
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    post:
+      tags:
+        - Artesanos
+      summary: Crea un artesano
+      description: "**Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`)."
+      operationId: createArtisan
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ArtisanCreate"
+            example:
+              name: María de la Cruz Pérez
+              state: Chiapas
+              region: Los Altos, Chiapas
+              community: San Juan Chamula
+              technique: Telar de cintura
+              specialty: Telar de cintura tzotzil
+              bio: Maestra artesana con más de 30 años tejiendo los códigos visuales de su comunidad tzotzil.
+              imageUrl: https://example.com/artesanas/maria.jpg
+              yearsOfExperience: 32
+      responses:
+        "201":
+          description: Creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Artisan"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema. | INVALID_JSON: El cuerpo de la petición no es un JSON válido."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+  /artisans/{id}:
+    get:
+      tags:
+        - Artesanos
+      summary: Consulta un artesano
+      description: "**Acceso (con seguridad activa):** Pública: cualquiera puede consultarla."
+      operationId: getArtisan
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del artesano.
+      responses:
+        "200":
+          description: Encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Artisan"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    put:
+      tags:
+        - Artesanos
+      summary: Actualiza un artesano
+      description: |-
+        **Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`).
+
+        Solo se modifican los campos enviados.
+      operationId: updateArtisan
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del artesano.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ArtisanUpdate"
+            example:
+              name: María de la Cruz Pérez
+              state: Chiapas
+      responses:
+        "200":
+          description: Actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Artisan"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema. | INVALID_JSON: El cuerpo de la petición no es un JSON válido."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    delete:
+      tags:
+        - Artesanos
+      summary: Borra un artesano
+      description: |-
+        **Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`).
+
+        No se puede borrar un artesano que tenga piezas registradas (409 CONFLICT).
+      operationId: deleteArtisan
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del artesano.
+      responses:
+        "200":
+          description: Borrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      deleted:
+                        type: boolean
+                        example: true
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "409":
+          description: "CONFLICT: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: CONFLICT
+                  message: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado).
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+  /products:
+    get:
+      tags:
+        - Piezas
+      summary: Lista piezas
+      description: "**Acceso (con seguridad activa):** Pública: cualquiera puede consultarla."
+      operationId: listProducts
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Resultados por página.
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: Valor de `meta.nextCursor` de la página anterior.
+        - name: category
+          in: query
+          description: Filtra por categoría.
+          schema:
+            type: string
+            enum:
+              - huipiles-blusas
+              - rebozos-sarapes
+              - accesorios-quechquemitl
+              - textiles-hogar
+        - name: artisanId
+          in: query
+          description: Piezas de un artesano.
+          schema:
+            type: string
+        - name: state
+          in: query
+          description: Filtra por estado de origen.
+          schema:
+            type: string
+            enum:
+              - Aguascalientes
+              - Baja California
+              - Baja California Sur
+              - Campeche
+              - Chiapas
+              - Chihuahua
+              - Ciudad de México
+              - Coahuila
+              - Colima
+              - Durango
+              - Estado de México
+              - Guanajuato
+              - Guerrero
+              - Hidalgo
+              - Jalisco
+              - Michoacán
+              - Morelos
+              - Nayarit
+              - Nuevo León
+              - Oaxaca
+              - Puebla
+              - Querétaro
+              - Quintana Roo
+              - San Luis Potosí
+              - Sinaloa
+              - Sonora
+              - Tabasco
+              - Tamaulipas
+              - Tlaxcala
+              - Veracruz
+              - Yucatán
+              - Zacatecas
+        - name: badge
+          in: query
+          description: Filtra por insignia.
+          schema:
+            type: string
+            enum:
+              - nuevo
+              - exclusivo
+        - name: isActive
+          in: query
+          description: "`true` solo las activas, `false` solo las inactivas."
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Lista paginada.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Product"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    $ref: "#/components/schemas/Meta"
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    post:
+      tags:
+        - Piezas
+      summary: Crea un pieza
+      description: |-
+        **Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`).
+
+        `artisanId` debe existir en /artisans.
+      operationId: createProduct
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductCreate"
+            example:
+              name: Huipil de gala de San Juan Chamula
+              description: Huipil tejido en telar de cintura con brocado de lana teñida con tintes naturales.
+              category: huipiles-blusas
+              badge: nuevo
+              price: 4850
+              stock: 3
+              artisanId: ARTISAN_ID
+              technique: Telar de cintura
+              state: Chiapas
+              images:
+                - https://example.com/piezas/huipil-1.jpg
+              isActive: true
+      responses:
+        "201":
+          description: Creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Product"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema. | INVALID_JSON: El cuerpo de la petición no es un JSON válido."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+  /products/{id}:
+    get:
+      tags:
+        - Piezas
+      summary: Consulta un pieza
+      description: "**Acceso (con seguridad activa):** Pública: cualquiera puede consultarla."
+      operationId: getProduct
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del pieza.
+      responses:
+        "200":
+          description: Encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Product"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    put:
+      tags:
+        - Piezas
+      summary: Actualiza un pieza
+      description: |-
+        **Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`).
+
+        Si se envía `artisanId`, debe existir en /artisans.
+
+        Solo se modifican los campos enviados.
+      operationId: updateProduct
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del pieza.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductUpdate"
+            example:
+              name: Huipil de gala de San Juan Chamula
+              description: Huipil tejido en telar de cintura con brocado de lana teñida con tintes naturales.
+      responses:
+        "200":
+          description: Actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Product"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema. | INVALID_JSON: El cuerpo de la petición no es un JSON válido."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    delete:
+      tags:
+        - Piezas
+      summary: Borra un pieza
+      description: "**Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`)."
+      operationId: deleteProduct
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del pieza.
+      responses:
+        "200":
+          description: Borrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      deleted:
+                        type: boolean
+                        example: true
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+  /sales:
+    get:
+      tags:
+        - Ventas
+      summary: Lista ventas
+      description: "**Acceso (con seguridad activa):** El cliente ve solo sus ventas (token de Firebase); el equipo ve todas (`x-api-key`)."
+      operationId: listSales
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Resultados por página.
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: Valor de `meta.nextCursor` de la página anterior.
+        - name: userId
+          in: query
+          description: Ventas de un cliente.
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Filtra por estado del pedido.
+          schema:
+            type: string
+            enum:
+              - pending
+              - paid
+              - shipped
+              - delivered
+              - cancelled
+      responses:
+        "200":
+          description: Lista paginada.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Sale"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    $ref: "#/components/schemas/Meta"
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    post:
+      tags:
+        - Ventas
+      summary: Crea un venta
+      description: |-
+        **Acceso (con seguridad activa):** Cualquier cliente con sesión para sí mismo, o el equipo.
+
+        Valida que el cliente y las piezas existan y estén activas, calcula el total y descuenta las existencias en una sola operación. Si no alcanzan las existencias responde 409 OUT_OF_STOCK.
+      operationId: createSale
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaleCreate"
+            example:
+              userId: USER_ID
+              items:
+                - productId: PRODUCT_ID
+                  quantity: 1
+              shippingAddress:
+                street: Av. Juárez
+                number: "123"
+                interior: 4B
+                neighborhood: Centro
+                postalCode: "06000"
+                city: Ciudad de México
+                state: Chiapas
+                references: Portón verde
+              notes: Es para regalo
+      responses:
+        "201":
+          description: Creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Sale"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema. | INVALID_JSON: El cuerpo de la petición no es un JSON válido."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "409":
+          description: "OUT_OF_STOCK: No hay existencias suficientes de una o más piezas."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: OUT_OF_STOCK
+                  message: No hay existencias suficientes de una o más piezas.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+  /sales/{id}:
+    get:
+      tags:
+        - Ventas
+      summary: Consulta un venta
+      description: "**Acceso (con seguridad activa):** El cliente dueño del registro (token de Firebase) o el equipo (`x-api-key`)."
+      operationId: getSale
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del venta.
+      responses:
+        "200":
+          description: Encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Sale"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    put:
+      tags:
+        - Ventas
+      summary: Actualiza un venta
+      description: |-
+        **Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`).
+
+        Cambia `status`, `shippingAddress` o `notes`. Al cambiar a `cancelled` se devuelven las existencias. Una venta cancelada ya no se modifica y una entregada no se puede cancelar.
+
+        Solo se modifican los campos enviados.
+      operationId: updateSale
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del venta.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaleUpdate"
+            example:
+              status: shipped
+              shippingAddress:
+                street: Av. Juárez
+                number: "123"
+                interior: 4B
+                neighborhood: Centro
+                postalCode: "06000"
+                city: Ciudad de México
+                state: Chiapas
+                references: Portón verde
+      responses:
+        "200":
+          description: Actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Sale"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema. | INVALID_JSON: El cuerpo de la petición no es un JSON válido."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "409":
+          description: "CONFLICT: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: CONFLICT
+                  message: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado).
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    delete:
+      tags:
+        - Ventas
+      summary: Borra un venta
+      description: |-
+        **Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`).
+
+        Solo ventas `pending` (se devuelven las existencias) o `cancelled`.
+      operationId: deleteSale
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del venta.
+      responses:
+        "200":
+          description: Borrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      deleted:
+                        type: boolean
+                        example: true
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "409":
+          description: "CONFLICT: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: CONFLICT
+                  message: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado).
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+  /transactions:
+    get:
+      tags:
+        - Transacciones
+      summary: Lista transacciones
+      description: "**Acceso (con seguridad activa):** El cliente ve solo sus pagos (token de Firebase); el equipo ve todos (`x-api-key`)."
+      operationId: listTransactions
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Resultados por página.
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: Valor de `meta.nextCursor` de la página anterior.
+        - name: saleId
+          in: query
+          description: Pagos de una venta.
+          schema:
+            type: string
+        - name: userId
+          in: query
+          description: Pagos de un cliente.
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Filtra por estado del pago.
+          schema:
+            type: string
+            enum:
+              - pending
+              - approved
+              - rejected
+              - refunded
+        - name: method
+          in: query
+          description: Filtra por método de pago.
+          schema:
+            type: string
+            enum:
+              - card
+              - transfer
+              - cash
+              - oxxo
+      responses:
+        "200":
+          description: Lista paginada.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Transaction"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    $ref: "#/components/schemas/Meta"
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    post:
+      tags:
+        - Transacciones
+      summary: Crea un transacción
+      description: |-
+        **Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`).
+
+        El monto no puede ser mayor que el total de la venta. Si `status` es `approved`, la venta pendiente pasa a `paid`. No se aceptan pagos de ventas canceladas (409).
+      operationId: createTransaction
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransactionCreate"
+            example:
+              saleId: SALE_ID
+              amount: 4850
+              method: card
+              status: approved
+              reference: AUT-778899
+      responses:
+        "201":
+          description: Creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Transaction"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema. | INVALID_JSON: El cuerpo de la petición no es un JSON válido."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "409":
+          description: "CONFLICT: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: CONFLICT
+                  message: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado).
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+  /transactions/{id}:
+    get:
+      tags:
+        - Transacciones
+      summary: Consulta un transacción
+      description: "**Acceso (con seguridad activa):** El cliente dueño del registro (token de Firebase) o el equipo (`x-api-key`)."
+      operationId: getTransaction
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del transacción.
+      responses:
+        "200":
+          description: Encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Transaction"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    put:
+      tags:
+        - Transacciones
+      summary: Actualiza un transacción
+      description: |-
+        **Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`).
+
+        Si cambia el monto se recalcula el reparto. Si pasa a `approved`, la venta pendiente pasa a `paid`.
+
+        Solo se modifican los campos enviados.
+      operationId: updateTransaction
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del transacción.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransactionUpdate"
+            example:
+              amount: 4850
+              method: card
+      responses:
+        "200":
+          description: Actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Transaction"
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema. | INVALID_JSON: El cuerpo de la petición no es un JSON válido."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "409":
+          description: "CONFLICT: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: CONFLICT
+                  message: La operación choca con el estado actual de los datos (por ejemplo, un registro duplicado).
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+    delete:
+      tags:
+        - Transacciones
+      summary: Borra un transacción
+      description: "**Acceso (con seguridad activa):** Solo el equipo (encabezado `x-api-key`)."
+      operationId: deleteTransaction
+      security:
+        - {}
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          description: Id del transacción.
+      responses:
+        "200":
+          description: Borrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - error
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      deleted:
+                        type: boolean
+                        example: true
+                  error:
+                    type: object
+                    nullable: true
+                    example: null
+                  meta:
+                    type: object
+                    nullable: true
+                    example: null
+        "400":
+          description: "VALIDATION_ERROR: Los datos enviados no son válidos. `details` indica cada campo con problema."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: Los datos enviados no son válidos. `details` indica cada campo con problema.
+                meta: null
+        "401":
+          description: "UNAUTHENTICATED: Falta el token o la clave de administrador, o no son válidos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: UNAUTHENTICATED
+                  message: Falta el token o la clave de administrador, o no son válidos.
+                meta: null
+        "403":
+          description: "FORBIDDEN: Hay sesión, pero no tiene permiso para esta operación."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: FORBIDDEN
+                  message: Hay sesión, pero no tiene permiso para esta operación.
+                meta: null
+        "404":
+          description: "NOT_FOUND: El registro solicitado no existe."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: NOT_FOUND
+                  message: El registro solicitado no existe.
+                meta: null
+        "500":
+          description: "INTERNAL_ERROR: Error inesperado del servidor. El detalle queda en los logs de Firebase."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                data: null
+                error:
+                  code: INTERNAL_ERROR
+                  message: Error inesperado del servidor. El detalle queda en los logs de Firebase.
+                meta: null
+components:
+  schemas:
+    Meta:
+      type: object
+      description: Paginación de los listados.
+      properties:
+        count:
+          type: integer
+          description: Resultados en esta página.
+          example: 20
+        limit:
+          type: integer
+          description: Límite usado.
+          example: 20
+        nextCursor:
+          type: string
+          nullable: true
+          description: Envíalo como `cursor` para la siguiente página; `null` si ya no hay más.
+          example: null
+    ErrorResponse:
+      type: object
+      required:
+        - success
+        - data
+        - error
+        - meta
+      properties:
+        success:
+          type: boolean
+          example: false
+        data:
+          type: object
+          nullable: true
+          example: null
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_ERROR
+                - INVALID_JSON
+                - UNAUTHENTICATED
+                - FORBIDDEN
+                - NOT_FOUND
+                - ROUTE_NOT_FOUND
+                - METHOD_NOT_ALLOWED
+                - CONFLICT
+                - OUT_OF_STOCK
+                - PAYLOAD_TOO_LARGE
+                - INTERNAL_ERROR
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              example: Revisa los datos enviados.
+            details:
+              type: array
+              description: "Solo en errores de validación: un renglón por campo."
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                    example: price
+                  message:
+                    type: string
+                    example: El precio debe ser mayor que 0.
+        meta:
+          type: object
+          nullable: true
+          example: null
+    User:
+      type: object
+      properties:
+        id:
+          description: Id del documento en Firestore.
+          type: string
+          example: Xy12AbCdEf34GhIjKl56MnOp7890
+        name:
+          description: El nombre del cliente.
+          type: string
+          minLength: 2
+          maxLength: 60
+          pattern: ^[\p{L}][\p{L} .'-]*$
+          example: María
+        lastName:
+          description: Los apellidos del cliente.
+          type: string
+          minLength: 2
+          maxLength: 60
+          pattern: ^[\p{L}][\p{L} .'-]*$
+          example: De la Cruz Pérez
+        email:
+          description: Correo electrónico del cliente.
+          type: string
+          maxLength: 120
+          format: email
+          example: maria@correo.com
+        phone:
+          description: Teléfono de México a 10 dígitos.
+          type: string
+          pattern: ^\d{10}$
+          example: "5512345678"
+        createdAt:
+          description: Fecha de creación (ISO 8601).
+          type: string
+          example: 2026-11-30T18:00:00.000Z
+        updatedAt:
+          description: Fecha de la última actualización (ISO 8601).
+          type: string
+          example: 2026-11-30T18:00:00.000Z
+      additionalProperties: true
+    UserCreate:
+      type: object
+      properties:
+        id:
+          description: UID del usuario en Firebase Auth. Si no se envía, se genera uno.
+          type: string
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          example: Xy12AbCdEf34GhIjKl56MnOp7890
+        name:
+          description: El nombre del cliente.
+          type: string
+          minLength: 2
+          maxLength: 60
+          pattern: ^[\p{L}][\p{L} .'-]*$
+          example: María
+        lastName:
+          description: Los apellidos del cliente.
+          type: string
+          minLength: 2
+          maxLength: 60
+          pattern: ^[\p{L}][\p{L} .'-]*$
+          example: De la Cruz Pérez
+        email:
+          description: Correo electrónico del cliente.
+          type: string
+          maxLength: 120
+          format: email
+          example: maria@correo.com
+        phone:
+          description: Teléfono de México a 10 dígitos.
+          type: string
+          pattern: ^\d{10}$
+          example: "5512345678"
+      required:
+        - name
+        - lastName
+        - email
+        - phone
+      additionalProperties: false
+    UserUpdate:
+      type: object
+      properties:
+        name:
+          description: El nombre del cliente.
+          type: string
+          minLength: 2
+          maxLength: 60
+          pattern: ^[\p{L}][\p{L} .'-]*$
+          example: María
+        lastName:
+          description: Los apellidos del cliente.
+          type: string
+          minLength: 2
+          maxLength: 60
+          pattern: ^[\p{L}][\p{L} .'-]*$
+          example: De la Cruz Pérez
+        email:
+          description: Correo electrónico del cliente.
+          type: string
+          maxLength: 120
+          format: email
+          example: maria@correo.com
+        phone:
+          description: Teléfono de México a 10 dígitos.
+          type: string
+          pattern: ^\d{10}$
+          example: "5512345678"
+      additionalProperties: false
+      minProperties: 1
+    Artisan:
+      type: object
+      properties:
+        id:
+          description: Id del documento en Firestore.
+          type: string
+          example: ARTISAN_ID
+        name:
+          description: Nombre completo del artesano o la artesana.
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: María de la Cruz Pérez
+        state:
+          description: Estado de la República donde vive.
+          type: string
+          enum:
+            - Aguascalientes
+            - Baja California
+            - Baja California Sur
+            - Campeche
+            - Chiapas
+            - Chihuahua
+            - Ciudad de México
+            - Coahuila
+            - Colima
+            - Durango
+            - Estado de México
+            - Guanajuato
+            - Guerrero
+            - Hidalgo
+            - Jalisco
+            - Michoacán
+            - Morelos
+            - Nayarit
+            - Nuevo León
+            - Oaxaca
+            - Puebla
+            - Querétaro
+            - Quintana Roo
+            - San Luis Potosí
+            - Sinaloa
+            - Sonora
+            - Tabasco
+            - Tamaulipas
+            - Tlaxcala
+            - Veracruz
+            - Yucatán
+            - Zacatecas
+          example: Chiapas
+        region:
+          description: Región.
+          type: string
+          maxLength: 120
+          example: Los Altos, Chiapas
+        community:
+          description: Comunidad.
+          type: string
+          maxLength: 120
+          example: San Juan Chamula
+        technique:
+          description: Técnica textil principal.
+          type: string
+          minLength: 2
+          maxLength: 80
+          example: Telar de cintura
+        specialty:
+          description: Especialidad o pieza característica.
+          type: string
+          maxLength: 120
+          example: Telar de cintura tzotzil
+        bio:
+          description: Historia del artesano.
+          type: string
+          maxLength: 2000
+          example: Maestra artesana con más de 30 años tejiendo los códigos visuales de su comunidad tzotzil.
+        imageUrl:
+          description: URL de la foto.
+          type: string
+          maxLength: 500
+          format: uri
+          example: https://example.com/artesanas/maria.jpg
+        yearsOfExperience:
+          description: Años de experiencia en el oficio.
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 32
+        createdAt:
+          description: Fecha de creación (ISO 8601).
+          type: string
+          example: 2026-11-30T18:00:00.000Z
+        updatedAt:
+          description: Fecha de la última actualización (ISO 8601).
+          type: string
+          example: 2026-11-30T18:00:00.000Z
+      additionalProperties: true
+    ArtisanCreate:
+      type: object
+      properties:
+        name:
+          description: Nombre completo del artesano o la artesana.
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: María de la Cruz Pérez
+        state:
+          description: Estado de la República donde vive.
+          type: string
+          enum:
+            - Aguascalientes
+            - Baja California
+            - Baja California Sur
+            - Campeche
+            - Chiapas
+            - Chihuahua
+            - Ciudad de México
+            - Coahuila
+            - Colima
+            - Durango
+            - Estado de México
+            - Guanajuato
+            - Guerrero
+            - Hidalgo
+            - Jalisco
+            - Michoacán
+            - Morelos
+            - Nayarit
+            - Nuevo León
+            - Oaxaca
+            - Puebla
+            - Querétaro
+            - Quintana Roo
+            - San Luis Potosí
+            - Sinaloa
+            - Sonora
+            - Tabasco
+            - Tamaulipas
+            - Tlaxcala
+            - Veracruz
+            - Yucatán
+            - Zacatecas
+          example: Chiapas
+        region:
+          description: Región.
+          type: string
+          maxLength: 120
+          example: Los Altos, Chiapas
+        community:
+          description: Comunidad.
+          type: string
+          maxLength: 120
+          example: San Juan Chamula
+        technique:
+          description: Técnica textil principal.
+          type: string
+          minLength: 2
+          maxLength: 80
+          example: Telar de cintura
+        specialty:
+          description: Especialidad o pieza característica.
+          type: string
+          maxLength: 120
+          example: Telar de cintura tzotzil
+        bio:
+          description: Historia del artesano.
+          type: string
+          maxLength: 2000
+          example: Maestra artesana con más de 30 años tejiendo los códigos visuales de su comunidad tzotzil.
+        imageUrl:
+          description: URL de la foto.
+          type: string
+          maxLength: 500
+          format: uri
+          example: https://example.com/artesanas/maria.jpg
+        yearsOfExperience:
+          description: Años de experiencia en el oficio.
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 32
+      required:
+        - name
+        - state
+        - technique
+      additionalProperties: false
+    ArtisanUpdate:
+      type: object
+      properties:
+        name:
+          description: Nombre completo del artesano o la artesana.
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: María de la Cruz Pérez
+        state:
+          description: Estado de la República donde vive.
+          type: string
+          enum:
+            - Aguascalientes
+            - Baja California
+            - Baja California Sur
+            - Campeche
+            - Chiapas
+            - Chihuahua
+            - Ciudad de México
+            - Coahuila
+            - Colima
+            - Durango
+            - Estado de México
+            - Guanajuato
+            - Guerrero
+            - Hidalgo
+            - Jalisco
+            - Michoacán
+            - Morelos
+            - Nayarit
+            - Nuevo León
+            - Oaxaca
+            - Puebla
+            - Querétaro
+            - Quintana Roo
+            - San Luis Potosí
+            - Sinaloa
+            - Sonora
+            - Tabasco
+            - Tamaulipas
+            - Tlaxcala
+            - Veracruz
+            - Yucatán
+            - Zacatecas
+          example: Chiapas
+        region:
+          description: Región.
+          type: string
+          maxLength: 120
+          example: Los Altos, Chiapas
+        community:
+          description: Comunidad.
+          type: string
+          maxLength: 120
+          example: San Juan Chamula
+        technique:
+          description: Técnica textil principal.
+          type: string
+          minLength: 2
+          maxLength: 80
+          example: Telar de cintura
+        specialty:
+          description: Especialidad o pieza característica.
+          type: string
+          maxLength: 120
+          example: Telar de cintura tzotzil
+        bio:
+          description: Historia del artesano.
+          type: string
+          maxLength: 2000
+          example: Maestra artesana con más de 30 años tejiendo los códigos visuales de su comunidad tzotzil.
+        imageUrl:
+          description: URL de la foto.
+          type: string
+          maxLength: 500
+          format: uri
+          example: https://example.com/artesanas/maria.jpg
+        yearsOfExperience:
+          description: Años de experiencia en el oficio.
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 32
+      additionalProperties: false
+      minProperties: 1
+    Product:
+      type: object
+      properties:
+        id:
+          description: Id del documento en Firestore.
+          type: string
+          example: PRODUCT_ID
+        name:
+          description: Nombre de la pieza.
+          type: string
+          minLength: 2
+          maxLength: 120
+          example: Huipil de gala de San Juan Chamula
+        description:
+          description: Descripción de la pieza.
+          type: string
+          maxLength: 2000
+          example: Huipil tejido en telar de cintura con brocado de lana teñida con tintes naturales.
+        category:
+          description: "Categoría: `huipiles-blusas` (Huipiles & Blusas), `rebozos-sarapes` (Rebozos & Sarapes), `accesorios-quechquemitl` (Accesorios & Quechquémitl), `textiles-hogar` (Textiles del Hogar)."
+          type: string
+          enum:
+            - huipiles-blusas
+            - rebozos-sarapes
+            - accesorios-quechquemitl
+            - textiles-hogar
+          example: huipiles-blusas
+        badge:
+          description: "Insignia de la pieza: `nuevo`, `exclusivo` o `null`."
+          type: string
+          enum:
+            - nuevo
+            - exclusivo
+          nullable: true
+          default: null
+          example: nuevo
+        price:
+          description: Precio en pesos mexicanos (MXN).
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1000000
+          example: 4850
+        stock:
+          description: Piezas disponibles.
+          type: integer
+          minimum: 0
+          maximum: 100000
+          example: 3
+        artisanId:
+          description: Id del artesano que hizo la pieza (debe existir en `artisans`).
+          type: string
+          maxLength: 128
+          example: ARTISAN_ID
+        technique:
+          description: Técnica.
+          type: string
+          maxLength: 80
+          example: Telar de cintura
+        state:
+          description: Estado de origen de la pieza.
+          type: string
+          enum:
+            - Aguascalientes
+            - Baja California
+            - Baja California Sur
+            - Campeche
+            - Chiapas
+            - Chihuahua
+            - Ciudad de México
+            - Coahuila
+            - Colima
+            - Durango
+            - Estado de México
+            - Guanajuato
+            - Guerrero
+            - Hidalgo
+            - Jalisco
+            - Michoacán
+            - Morelos
+            - Nayarit
+            - Nuevo León
+            - Oaxaca
+            - Puebla
+            - Querétaro
+            - Quintana Roo
+            - San Luis Potosí
+            - Sinaloa
+            - Sonora
+            - Tabasco
+            - Tamaulipas
+            - Tlaxcala
+            - Veracruz
+            - Yucatán
+            - Zacatecas
+          example: Chiapas
+        images:
+          description: Hasta 5 fotos de la pieza.
+          type: array
+          items:
+            description: URL de una foto.
+            type: string
+            maxLength: 500
+            format: uri
+          maxItems: 5
+          default: []
+          example:
+            - https://example.com/piezas/huipil-1.jpg
+        isActive:
+          description: Si la pieza se muestra y se puede vender.
+          type: boolean
+          default: true
+          example: true
+        createdAt:
+          description: Fecha de creación (ISO 8601).
+          type: string
+          example: 2026-11-30T18:00:00.000Z
+        updatedAt:
+          description: Fecha de la última actualización (ISO 8601).
+          type: string
+          example: 2026-11-30T18:00:00.000Z
+      additionalProperties: true
+    ProductCreate:
+      type: object
+      properties:
+        name:
+          description: Nombre de la pieza.
+          type: string
+          minLength: 2
+          maxLength: 120
+          example: Huipil de gala de San Juan Chamula
+        description:
+          description: Descripción de la pieza.
+          type: string
+          maxLength: 2000
+          example: Huipil tejido en telar de cintura con brocado de lana teñida con tintes naturales.
+        category:
+          description: "Categoría: `huipiles-blusas` (Huipiles & Blusas), `rebozos-sarapes` (Rebozos & Sarapes), `accesorios-quechquemitl` (Accesorios & Quechquémitl), `textiles-hogar` (Textiles del Hogar)."
+          type: string
+          enum:
+            - huipiles-blusas
+            - rebozos-sarapes
+            - accesorios-quechquemitl
+            - textiles-hogar
+          example: huipiles-blusas
+        badge:
+          description: "Insignia de la pieza: `nuevo`, `exclusivo` o `null`."
+          type: string
+          enum:
+            - nuevo
+            - exclusivo
+          nullable: true
+          default: null
+          example: nuevo
+        price:
+          description: Precio en pesos mexicanos (MXN).
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1000000
+          example: 4850
+        stock:
+          description: Piezas disponibles.
+          type: integer
+          minimum: 0
+          maximum: 100000
+          example: 3
+        artisanId:
+          description: Id del artesano que hizo la pieza (debe existir en `artisans`).
+          type: string
+          maxLength: 128
+          example: ARTISAN_ID
+        technique:
+          description: Técnica.
+          type: string
+          maxLength: 80
+          example: Telar de cintura
+        state:
+          description: Estado de origen de la pieza.
+          type: string
+          enum:
+            - Aguascalientes
+            - Baja California
+            - Baja California Sur
+            - Campeche
+            - Chiapas
+            - Chihuahua
+            - Ciudad de México
+            - Coahuila
+            - Colima
+            - Durango
+            - Estado de México
+            - Guanajuato
+            - Guerrero
+            - Hidalgo
+            - Jalisco
+            - Michoacán
+            - Morelos
+            - Nayarit
+            - Nuevo León
+            - Oaxaca
+            - Puebla
+            - Querétaro
+            - Quintana Roo
+            - San Luis Potosí
+            - Sinaloa
+            - Sonora
+            - Tabasco
+            - Tamaulipas
+            - Tlaxcala
+            - Veracruz
+            - Yucatán
+            - Zacatecas
+          example: Chiapas
+        images:
+          description: Hasta 5 fotos de la pieza.
+          type: array
+          items:
+            description: URL de una foto.
+            type: string
+            maxLength: 500
+            format: uri
+          maxItems: 5
+          default: []
+          example:
+            - https://example.com/piezas/huipil-1.jpg
+        isActive:
+          description: Si la pieza se muestra y se puede vender.
+          type: boolean
+          default: true
+          example: true
+      required:
+        - name
+        - category
+        - price
+        - stock
+        - artisanId
+      additionalProperties: false
+    ProductUpdate:
+      type: object
+      properties:
+        name:
+          description: Nombre de la pieza.
+          type: string
+          minLength: 2
+          maxLength: 120
+          example: Huipil de gala de San Juan Chamula
+        description:
+          description: Descripción de la pieza.
+          type: string
+          maxLength: 2000
+          example: Huipil tejido en telar de cintura con brocado de lana teñida con tintes naturales.
+        category:
+          description: "Categoría: `huipiles-blusas` (Huipiles & Blusas), `rebozos-sarapes` (Rebozos & Sarapes), `accesorios-quechquemitl` (Accesorios & Quechquémitl), `textiles-hogar` (Textiles del Hogar)."
+          type: string
+          enum:
+            - huipiles-blusas
+            - rebozos-sarapes
+            - accesorios-quechquemitl
+            - textiles-hogar
+          example: huipiles-blusas
+        badge:
+          description: "Insignia de la pieza: `nuevo`, `exclusivo` o `null`."
+          type: string
+          enum:
+            - nuevo
+            - exclusivo
+          nullable: true
+          default: null
+          example: nuevo
+        price:
+          description: Precio en pesos mexicanos (MXN).
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1000000
+          example: 4850
+        stock:
+          description: Piezas disponibles.
+          type: integer
+          minimum: 0
+          maximum: 100000
+          example: 3
+        artisanId:
+          description: Id del artesano que hizo la pieza (debe existir en `artisans`).
+          type: string
+          maxLength: 128
+          example: ARTISAN_ID
+        technique:
+          description: Técnica.
+          type: string
+          maxLength: 80
+          example: Telar de cintura
+        state:
+          description: Estado de origen de la pieza.
+          type: string
+          enum:
+            - Aguascalientes
+            - Baja California
+            - Baja California Sur
+            - Campeche
+            - Chiapas
+            - Chihuahua
+            - Ciudad de México
+            - Coahuila
+            - Colima
+            - Durango
+            - Estado de México
+            - Guanajuato
+            - Guerrero
+            - Hidalgo
+            - Jalisco
+            - Michoacán
+            - Morelos
+            - Nayarit
+            - Nuevo León
+            - Oaxaca
+            - Puebla
+            - Querétaro
+            - Quintana Roo
+            - San Luis Potosí
+            - Sinaloa
+            - Sonora
+            - Tabasco
+            - Tamaulipas
+            - Tlaxcala
+            - Veracruz
+            - Yucatán
+            - Zacatecas
+          example: Chiapas
+        images:
+          description: Hasta 5 fotos de la pieza.
+          type: array
+          items:
+            description: URL de una foto.
+            type: string
+            maxLength: 500
+            format: uri
+          maxItems: 5
+          default: []
+          example:
+            - https://example.com/piezas/huipil-1.jpg
+        isActive:
+          description: Si la pieza se muestra y se puede vender.
+          type: boolean
+          default: true
+          example: true
+      additionalProperties: false
+      minProperties: 1
+    Sale:
+      type: object
+      properties:
+        id:
+          description: Id del documento en Firestore.
+          type: string
+          example: SALE_ID
+        userId:
+          description: Id del cliente que compra (debe existir en `users`).
+          type: string
+          maxLength: 128
+          example: USER_ID
+        items:
+          description: Piezas vendidas.
+          type: array
+          items:
+            description: Pieza con su precio al momento de la compra.
+            type: object
+            properties:
+              productId:
+                description: Id de la pieza.
+                type: string
+                example: PRODUCT_ID
+              name:
+                description: Nombre de la pieza al momento de la compra.
+                type: string
+                example: Huipil de gala de San Juan Chamula
+              artisanId:
+                description: Id del artesano.
+                type: string
+                example: ARTISAN_ID
+              unitPrice:
+                description: Precio en MXN al momento de la compra.
+                type: number
+                example: 4850
+              quantity:
+                description: Cantidad.
+                type: integer
+                example: 1
+              subtotal:
+                description: Precio por cantidad.
+                type: number
+                example: 4850
+            additionalProperties: false
+        shippingAddress:
+          description: Dirección de entrega.
+          type: object
+          properties:
+            street:
+              description: Calle.
+              type: string
+              minLength: 2
+              maxLength: 120
+              example: Av. Juárez
+            number:
+              description: Número exterior.
+              type: string
+              maxLength: 20
+              example: "123"
+            interior:
+              description: Número interior (opcional).
+              type: string
+              maxLength: 20
+              example: 4B
+            neighborhood:
+              description: Colonia.
+              type: string
+              minLength: 2
+              maxLength: 120
+              example: Centro
+            postalCode:
+              description: Código postal.
+              type: string
+              pattern: ^\d{5}$
+              example: "06000"
+            city:
+              description: Ciudad o municipio.
+              type: string
+              minLength: 2
+              maxLength: 120
+              example: Ciudad de México
+            state:
+              description: Estado.
+              type: string
+              enum:
+                - Aguascalientes
+                - Baja California
+                - Baja California Sur
+                - Campeche
+                - Chiapas
+                - Chihuahua
+                - Ciudad de México
+                - Coahuila
+                - Colima
+                - Durango
+                - Estado de México
+                - Guanajuato
+                - Guerrero
+                - Hidalgo
+                - Jalisco
+                - Michoacán
+                - Morelos
+                - Nayarit
+                - Nuevo León
+                - Oaxaca
+                - Puebla
+                - Querétaro
+                - Quintana Roo
+                - San Luis Potosí
+                - Sinaloa
+                - Sonora
+                - Tabasco
+                - Tamaulipas
+                - Tlaxcala
+                - Veracruz
+                - Yucatán
+                - Zacatecas
+              example: Chiapas
+            references:
+              description: Referencias (opcional).
+              type: string
+              maxLength: 200
+              example: Portón verde
+          required:
+            - street
+            - number
+            - neighborhood
+            - postalCode
+            - city
+            - state
+          additionalProperties: false
+        notes:
+          description: Notas del pedido (opcional).
+          type: string
+          maxLength: 500
+          example: Es para regalo
+        total:
+          description: Total de la venta en MXN (calculado por la API).
+          type: number
+          example: 4850
+        currency:
+          description: Siempre `MXN`.
+          type: string
+          example: MXN
+        status:
+          description: "`pending`, `paid`, `shipped`, `delivered` o `cancelled`. Al cancelar se devuelven las existencias."
+          type: string
+          enum:
+            - pending
+            - paid
+            - shipped
+            - delivered
+            - cancelled
+          example: shipped
+        createdAt:
+          description: Fecha de creación (ISO 8601).
+          type: string
+          example: 2026-11-30T18:00:00.000Z
+        updatedAt:
+          description: Fecha de la última actualización (ISO 8601).
+          type: string
+          example: 2026-11-30T18:00:00.000Z
+      additionalProperties: true
+    SaleCreate:
+      type: object
+      properties:
+        userId:
+          description: Id del cliente que compra (debe existir en `users`).
+          type: string
+          maxLength: 128
+          example: USER_ID
+        items:
+          description: Piezas compradas. El precio y el total los calcula la API con el precio real de cada pieza.
+          type: array
+          items:
+            description: Pieza y cantidad.
+            type: object
+            properties:
+              productId:
+                description: Id de la pieza.
+                type: string
+                maxLength: 128
+                example: PRODUCT_ID
+              quantity:
+                description: Cantidad.
+                type: integer
+                minimum: 1
+                maximum: 100
+                example: 1
+            required:
+              - productId
+              - quantity
+            additionalProperties: false
+          minItems: 1
+          maxItems: 50
+        shippingAddress:
+          description: Dirección de entrega.
+          type: object
+          properties:
+            street:
+              description: Calle.
+              type: string
+              minLength: 2
+              maxLength: 120
+              example: Av. Juárez
+            number:
+              description: Número exterior.
+              type: string
+              maxLength: 20
+              example: "123"
+            interior:
+              description: Número interior (opcional).
+              type: string
+              maxLength: 20
+              example: 4B
+            neighborhood:
+              description: Colonia.
+              type: string
+              minLength: 2
+              maxLength: 120
+              example: Centro
+            postalCode:
+              description: Código postal.
+              type: string
+              pattern: ^\d{5}$
+              example: "06000"
+            city:
+              description: Ciudad o municipio.
+              type: string
+              minLength: 2
+              maxLength: 120
+              example: Ciudad de México
+            state:
+              description: Estado.
+              type: string
+              enum:
+                - Aguascalientes
+                - Baja California
+                - Baja California Sur
+                - Campeche
+                - Chiapas
+                - Chihuahua
+                - Ciudad de México
+                - Coahuila
+                - Colima
+                - Durango
+                - Estado de México
+                - Guanajuato
+                - Guerrero
+                - Hidalgo
+                - Jalisco
+                - Michoacán
+                - Morelos
+                - Nayarit
+                - Nuevo León
+                - Oaxaca
+                - Puebla
+                - Querétaro
+                - Quintana Roo
+                - San Luis Potosí
+                - Sinaloa
+                - Sonora
+                - Tabasco
+                - Tamaulipas
+                - Tlaxcala
+                - Veracruz
+                - Yucatán
+                - Zacatecas
+              example: Chiapas
+            references:
+              description: Referencias (opcional).
+              type: string
+              maxLength: 200
+              example: Portón verde
+          required:
+            - street
+            - number
+            - neighborhood
+            - postalCode
+            - city
+            - state
+          additionalProperties: false
+        notes:
+          description: Notas del pedido (opcional).
+          type: string
+          maxLength: 500
+          example: Es para regalo
+      required:
+        - userId
+        - items
+        - shippingAddress
+      additionalProperties: false
+    SaleUpdate:
+      type: object
+      properties:
+        status:
+          description: "`pending`, `paid`, `shipped`, `delivered` o `cancelled`. Al cancelar se devuelven las existencias."
+          type: string
+          enum:
+            - pending
+            - paid
+            - shipped
+            - delivered
+            - cancelled
+          example: shipped
+        shippingAddress:
+          description: Dirección de entrega.
+          type: object
+          properties:
+            street:
+              description: Calle.
+              type: string
+              minLength: 2
+              maxLength: 120
+              example: Av. Juárez
+            number:
+              description: Número exterior.
+              type: string
+              maxLength: 20
+              example: "123"
+            interior:
+              description: Número interior (opcional).
+              type: string
+              maxLength: 20
+              example: 4B
+            neighborhood:
+              description: Colonia.
+              type: string
+              minLength: 2
+              maxLength: 120
+              example: Centro
+            postalCode:
+              description: Código postal.
+              type: string
+              pattern: ^\d{5}$
+              example: "06000"
+            city:
+              description: Ciudad o municipio.
+              type: string
+              minLength: 2
+              maxLength: 120
+              example: Ciudad de México
+            state:
+              description: Estado.
+              type: string
+              enum:
+                - Aguascalientes
+                - Baja California
+                - Baja California Sur
+                - Campeche
+                - Chiapas
+                - Chihuahua
+                - Ciudad de México
+                - Coahuila
+                - Colima
+                - Durango
+                - Estado de México
+                - Guanajuato
+                - Guerrero
+                - Hidalgo
+                - Jalisco
+                - Michoacán
+                - Morelos
+                - Nayarit
+                - Nuevo León
+                - Oaxaca
+                - Puebla
+                - Querétaro
+                - Quintana Roo
+                - San Luis Potosí
+                - Sinaloa
+                - Sonora
+                - Tabasco
+                - Tamaulipas
+                - Tlaxcala
+                - Veracruz
+                - Yucatán
+                - Zacatecas
+              example: Chiapas
+            references:
+              description: Referencias (opcional).
+              type: string
+              maxLength: 200
+              example: Portón verde
+          required:
+            - street
+            - number
+            - neighborhood
+            - postalCode
+            - city
+            - state
+          additionalProperties: false
+        notes:
+          description: Notas del pedido (opcional).
+          type: string
+          maxLength: 500
+          example: Es para regalo
+      additionalProperties: false
+      minProperties: 1
+    Transaction:
+      type: object
+      properties:
+        id:
+          description: Id del documento en Firestore.
+          type: string
+          example: TRANSACTION_ID
+        saleId:
+          description: Id de la venta que se paga (debe existir en `sales`).
+          type: string
+          maxLength: 128
+          example: SALE_ID
+        amount:
+          description: Monto pagado en MXN. No puede ser mayor que el total de la venta.
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 10000000
+          example: 4850
+        method:
+          description: "`card`, `transfer`, `cash` u `oxxo`."
+          type: string
+          enum:
+            - card
+            - transfer
+            - cash
+            - oxxo
+          example: card
+        status:
+          description: "`pending`, `approved`, `rejected` o `refunded`. Al aprobarse, la venta pasa a `paid`."
+          type: string
+          enum:
+            - pending
+            - approved
+            - rejected
+            - refunded
+          default: pending
+          example: approved
+        reference:
+          description: Folio o referencia del pago (opcional).
+          type: string
+          maxLength: 100
+          example: AUT-778899
+        userId:
+          description: Cliente de la venta (se copia de la venta).
+          type: string
+          example: USER_ID
+        currency:
+          description: Siempre `MXN`.
+          type: string
+          example: MXN
+        artisanShare:
+          description: 80 % del monto (comercio justo).
+          type: number
+          example: 3880
+        platformShare:
+          description: 20 % del monto.
+          type: number
+          example: 970
+        createdAt:
+          description: Fecha de creación (ISO 8601).
+          type: string
+          example: 2026-11-30T18:00:00.000Z
+        updatedAt:
+          description: Fecha de la última actualización (ISO 8601).
+          type: string
+          example: 2026-11-30T18:00:00.000Z
+      additionalProperties: true
+    TransactionCreate:
+      type: object
+      properties:
+        saleId:
+          description: Id de la venta que se paga (debe existir en `sales`).
+          type: string
+          maxLength: 128
+          example: SALE_ID
+        amount:
+          description: Monto pagado en MXN. No puede ser mayor que el total de la venta.
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 10000000
+          example: 4850
+        method:
+          description: "`card`, `transfer`, `cash` u `oxxo`."
+          type: string
+          enum:
+            - card
+            - transfer
+            - cash
+            - oxxo
+          example: card
+        status:
+          description: "`pending`, `approved`, `rejected` o `refunded`. Al aprobarse, la venta pasa a `paid`."
+          type: string
+          enum:
+            - pending
+            - approved
+            - rejected
+            - refunded
+          default: pending
+          example: approved
+        reference:
+          description: Folio o referencia del pago (opcional).
+          type: string
+          maxLength: 100
+          example: AUT-778899
+      required:
+        - saleId
+        - amount
+        - method
+      additionalProperties: false
+    TransactionUpdate:
+      type: object
+      properties:
+        amount:
+          description: Monto pagado en MXN. No puede ser mayor que el total de la venta.
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 10000000
+          example: 4850
+        method:
+          description: "`card`, `transfer`, `cash` u `oxxo`."
+          type: string
+          enum:
+            - card
+            - transfer
+            - cash
+            - oxxo
+          example: card
+        reference:
+          description: Folio o referencia del pago (opcional).
+          type: string
+          maxLength: 100
+          example: AUT-778899
+        status:
+          description: "`pending`, `approved`, `rejected` o `refunded`. Al aprobarse, la venta pasa a `paid`."
+          type: string
+          enum:
+            - pending
+            - approved
+            - rejected
+            - refunded
+          example: approved
+      additionalProperties: false
+      minProperties: 1
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: ID token de Firebase Auth del cliente.
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: Clave de administrador del equipo.

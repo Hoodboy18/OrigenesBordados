@@ -1,0 +1,1825 @@
+{
+  "info": {
+    "name": "API de Orígenes Bordados",
+    "description": "Pruebas de la API de Orígenes Bordados (Cloud Functions + Firestore).\n\nOrden recomendado: ejecuta las carpetas de arriba hacia abajo (o usa Run collection).\nCada petición guarda los ids que crea en las variables de la colección.\n\nVariables:\n- baseUrl: URL de la API (producción o emulador).\n- userId: UID del cliente de prueba. La carpeta 0 lo llena con el usuario de Firebase Auth.\n- idToken y adminApiKey: solo hacen falta cuando REQUIRE_AUTH=true (activa los encabezados en cada petición).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Todas las respuestas de la API deben tener el mismo formato.",
+          "if (pm.request.url.toString().indexOf(\"identitytoolkit\") === -1 && (pm.response.headers.get(\"Content-Type\") || \"\").indexOf(\"json\") !== -1 && !pm.request.url.toString().endsWith(\"openapi.json\")) {",
+          "  pm.test(\"Formato homologado: success, data, error, meta\", function () {",
+          "    pm.expect(pm.response.json()).to.have.all.keys(\"success\", \"data\", \"error\", \"meta\");",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://us-central1-origenes-bordados-f3013.cloudfunctions.net/api"
+    },
+    {
+      "key": "firebaseApiKey",
+      "value": "AIzaSyBBNAMsAJqDVeaODMr7RCrDXlDAhblUkVc"
+    },
+    {
+      "key": "testEmail",
+      "value": "prueba.postman@origenesbordados.mx"
+    },
+    {
+      "key": "testPassword",
+      "value": "Prueba12345"
+    },
+    {
+      "key": "idToken",
+      "value": ""
+    },
+    {
+      "key": "adminApiKey",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": "cliente-postman-1"
+    },
+    {
+      "key": "artisanId",
+      "value": ""
+    },
+    {
+      "key": "productId",
+      "value": ""
+    },
+    {
+      "key": "saleId",
+      "value": ""
+    },
+    {
+      "key": "transactionId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Cuenta de prueba (Firebase Auth)",
+      "description": "Opcional mientras la API esté abierta. Crea o inicia sesión con un usuario de prueba y guarda su token (idToken) y su UID (userId).",
+      "item": [
+        {
+          "name": "Crear cuenta de prueba",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const data = pm.response.json();",
+                  "pm.test(\"Firebase devolvió un token\", function () { pm.expect(data.idToken).to.be.a(\"string\"); });",
+                  "pm.collectionVariables.set(\"idToken\", data.idToken);",
+                  "pm.collectionVariables.set(\"userId\", data.localId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"returnSecureToken\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={{firebaseApiKey}}",
+              "protocol": "https",
+              "host": [
+                "identitytoolkit",
+                "googleapis",
+                "com"
+              ],
+              "path": [
+                "v1",
+                "accounts:signUp"
+              ],
+              "query": [
+                {
+                  "key": "key",
+                  "value": "{{firebaseApiKey}}"
+                }
+              ]
+            },
+            "description": "Si responde EMAIL_EXISTS, usa \"Iniciar sesión\"."
+          }
+        },
+        {
+          "name": "Iniciar sesión",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const data = pm.response.json();",
+                  "pm.test(\"Firebase devolvió un token\", function () { pm.expect(data.idToken).to.be.a(\"string\"); });",
+                  "pm.collectionVariables.set(\"idToken\", data.idToken);",
+                  "pm.collectionVariables.set(\"userId\", data.localId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"returnSecureToken\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={{firebaseApiKey}}",
+              "protocol": "https",
+              "host": [
+                "identitytoolkit",
+                "googleapis",
+                "com"
+              ],
+              "path": [
+                "v1",
+                "accounts:signInWithPassword"
+              ],
+              "query": [
+                {
+                  "key": "key",
+                  "value": "{{firebaseApiKey}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. General",
+      "item": [
+        {
+          "name": "Estado de la API",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": []
+            }
+          }
+        },
+        {
+          "name": "Documento OpenAPI",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/openapi.json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "openapi.json"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Artesanos",
+      "description": "Artesanas y artesanos que crean las piezas.",
+      "item": [
+        {
+          "name": "Crear artesano",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set(\"artisanId\", pm.response.json().data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"María de la Cruz Pérez\",\n  \"state\": \"Chiapas\",\n  \"region\": \"Los Altos, Chiapas\",\n  \"community\": \"San Juan Chamula\",\n  \"technique\": \"Telar de cintura\",\n  \"specialty\": \"Telar de cintura tzotzil\",\n  \"bio\": \"Maestra artesana con más de 30 años tejiendo los códigos visuales de su comunidad tzotzil.\",\n  \"imageUrl\": \"https://example.com/artesanas/maria.jpg\",\n  \"yearsOfExperience\": 32\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/artisans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "artisans"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Listar artesanos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Trae paginación\", function () { pm.expect(pm.response.json().meta).to.have.property(\"nextCursor\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/artisans?state=Chiapas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "artisans"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "Chiapas"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Consultar artesano",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/artisans/{{artisanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "artisans",
+                "{{artisanId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Actualizar artesano",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"María de la Cruz Pérez\",\n  \"state\": \"Chiapas\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/artisans/{{artisanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "artisans",
+                "{{artisanId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Piezas",
+      "description": "Piezas textiles del catálogo.",
+      "item": [
+        {
+          "name": "Crear pieza",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set(\"productId\", pm.response.json().data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Huipil de gala de San Juan Chamula\",\n  \"description\": \"Huipil tejido en telar de cintura con brocado de lana teñida con tintes naturales.\",\n  \"category\": \"huipiles-blusas\",\n  \"badge\": \"nuevo\",\n  \"price\": 4850,\n  \"stock\": 3,\n  \"artisanId\": \"{{artisanId}}\",\n  \"technique\": \"Telar de cintura\",\n  \"state\": \"Chiapas\",\n  \"images\": [\n    \"https://example.com/piezas/huipil-1.jpg\"\n  ],\n  \"isActive\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products"
+              ]
+            },
+            "description": "`artisanId` debe existir en /artisans."
+          }
+        },
+        {
+          "name": "Listar piezas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Trae paginación\", function () { pm.expect(pm.response.json().meta).to.have.property(\"nextCursor\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/products?category=huipiles-blusas&isActive=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "category",
+                  "value": "huipiles-blusas"
+                },
+                {
+                  "key": "isActive",
+                  "value": "true"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Consultar pieza",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products",
+                "{{productId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Actualizar pieza",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Huipil de gala de San Juan Chamula\",\n  \"description\": \"Huipil tejido en telar de cintura con brocado de lana teñida con tintes naturales.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "Si se envía `artisanId`, debe existir en /artisans."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Usuarios",
+      "description": "Perfil del cliente. El id del documento es el UID de Firebase Auth.",
+      "item": [
+        {
+          "name": "Crear usuario",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set(\"userId\", pm.response.json().data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{userId}}\",\n  \"name\": \"María\",\n  \"lastName\": \"De la Cruz Pérez\",\n  \"email\": \"{{testEmail}}\",\n  \"phone\": \"5512345678\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            },
+            "description": "Si ya existe un perfil con ese id responde 409 CONFLICT."
+          }
+        },
+        {
+          "name": "Listar usuarios",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Trae paginación\", function () { pm.expect(pm.response.json().meta).to.have.property(\"nextCursor\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Consultar usuario",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{userId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Actualizar usuario",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"5587654321\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{userId}}"
+              ]
+            },
+            "description": "Solo actualiza el perfil en Firestore; el correo de inicio de sesión de Firebase Auth no cambia."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Ventas",
+      "description": "Pedidos de los clientes. El precio y el total los calcula la API.",
+      "item": [
+        {
+          "name": "Crear venta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set(\"saleId\", pm.response.json().data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 1\n    }\n  ],\n  \"shippingAddress\": {\n    \"street\": \"Av. Juárez\",\n    \"number\": \"123\",\n    \"interior\": \"4B\",\n    \"neighborhood\": \"Centro\",\n    \"postalCode\": \"06000\",\n    \"city\": \"Ciudad de México\",\n    \"state\": \"Chiapas\",\n    \"references\": \"Portón verde\"\n  },\n  \"notes\": \"Es para regalo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales"
+              ]
+            },
+            "description": "Valida que el cliente y las piezas existan y estén activas, calcula el total y descuenta las existencias en una sola operación. Si no alcanzan las existencias responde 409 OUT_OF_STOCK."
+          }
+        },
+        {
+          "name": "Listar ventas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Trae paginación\", function () { pm.expect(pm.response.json().meta).to.have.property(\"nextCursor\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales?userId={{userId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales"
+              ],
+              "query": [
+                {
+                  "key": "userId",
+                  "value": "{{userId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Consultar venta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/{{saleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "{{saleId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Actualizar venta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Entregar por la tarde\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/sales/{{saleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "{{saleId}}"
+              ]
+            },
+            "description": "Cambia `status`, `shippingAddress` o `notes`. Al cambiar a `cancelled` se devuelven las existencias. Una venta cancelada ya no se modifica y una entregada no se puede cancelar."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Transacciones",
+      "description": "Pagos de las ventas. Reparto de comercio justo: 80 % al artesano y 20 % a la plataforma.",
+      "item": [
+        {
+          "name": "Crear transacción",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set(\"transactionId\", pm.response.json().data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"saleId\": \"{{saleId}}\",\n  \"amount\": 4850,\n  \"method\": \"card\",\n  \"status\": \"approved\",\n  \"reference\": \"AUT-778899\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/transactions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions"
+              ]
+            },
+            "description": "El monto no puede ser mayor que el total de la venta. Si `status` es `approved`, la venta pendiente pasa a `paid`. No se aceptan pagos de ventas canceladas (409)."
+          }
+        },
+        {
+          "name": "Listar transacciones",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Trae paginación\", function () { pm.expect(pm.response.json().meta).to.have.property(\"nextCursor\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions?saleId={{saleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions"
+              ],
+              "query": [
+                {
+                  "key": "saleId",
+                  "value": "{{saleId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Consultar transacción",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions/{{transactionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions",
+                "{{transactionId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Actualizar transacción",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reference\": \"AUT-112233\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/transactions/{{transactionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions",
+                "{{transactionId}}"
+              ]
+            },
+            "description": "Si cambia el monto se recalcula el reparto. Si pasa a `approved`, la venta pendiente pasa a `paid`."
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Errores de ejemplo",
+      "description": "Muestran el formato homologado de error.",
+      "item": [
+        {
+          "name": "400 VALIDATION_ERROR (precio negativo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Explica cada campo\", function () { pm.expect(pm.response.json().error.details).to.be.an(\"array\").that.is.not.empty; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Rebozo\",\n  \"category\": \"zapatos\",\n  \"price\": -5,\n  \"stock\": 1,\n  \"artisanId\": \"{{artisanId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products"
+              ]
+            }
+          }
+        },
+        {
+          "name": "404 NOT_FOUND",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/artisans/no-existe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "artisans",
+                "no-existe"
+              ]
+            }
+          }
+        },
+        {
+          "name": "404 ROUTE_NOT_FOUND",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "405 METHOD_NOT_ALLOWED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 405\", function () { pm.response.to.have.status(405); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products"
+              ]
+            }
+          }
+        },
+        {
+          "name": "409 OUT_OF_STOCK (pide 100 piezas)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 409\", function () { pm.response.to.have.status(409); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 100\n    }\n  ],\n  \"shippingAddress\": {\n    \"street\": \"Av. Juárez\",\n    \"number\": \"123\",\n    \"interior\": \"4B\",\n    \"neighborhood\": \"Centro\",\n    \"postalCode\": \"06000\",\n    \"city\": \"Ciudad de México\",\n    \"state\": \"Chiapas\",\n    \"references\": \"Portón verde\"\n  },\n  \"notes\": \"Es para regalo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/sales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales"
+              ]
+            }
+          }
+        },
+        {
+          "name": "409 CONFLICT (borrar artesano con piezas)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 409\", function () { pm.response.to.have.status(409); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/artisans/{{artisanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "artisans",
+                "{{artisanId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Limpieza (borra lo creado)",
+      "description": "Ejecútala al final para dejar la base como estaba.",
+      "item": [
+        {
+          "name": "Borrar transacción",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions/{{transactionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions",
+                "{{transactionId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cancelar venta (devuelve existencias)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"cancelled\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/sales/{{saleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "{{saleId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Borrar venta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/{{saleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "{{saleId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Borrar pieza",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products",
+                "{{productId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Borrar artesano",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/artisans/{{artisanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "artisans",
+                "{{artisanId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Borrar perfil",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}",
+                "disabled": true,
+                "description": "Token del cliente (actívalo con REQUIRE_AUTH=true)."
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{adminApiKey}}",
+                "disabled": true,
+                "description": "Clave del equipo (actívala con REQUIRE_AUTH=true)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{userId}}"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
